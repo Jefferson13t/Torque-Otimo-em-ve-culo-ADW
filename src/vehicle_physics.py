@@ -4,6 +4,7 @@ from src.problem_model import model
 
 from src.classes import WeelTork, Vehicle_state, CarParams
 
+# Função que implementa a dinâmica do veículo com quatro motores nas rodas.
 def vehicle_dynamics(T: WeelTork, state: Vehicle_state, params: CarParams, dt: float) -> Vehicle_state:
     """Utiliza o estado atual e o torque aplicado para calcular o estado do carrinho no proximo instante de tempo."""
 
@@ -15,32 +16,28 @@ def vehicle_dynamics(T: WeelTork, state: Vehicle_state, params: CarParams, dt: f
     omega = state.omega
 
     # Forças e momento gerados pelos motores
-    Fx, Mz, Ploss = model(T, params)
+    Fx, Mz, Ploss = model(T, params, state)
 
     # Parâmetros dinâmicos
     m = params.mass
     Iz = params.yaw_inertia
 
     # Acelerações
-    ax = Fx / m
-    alpha = Mz / Iz
+    ax = Fx / m # Longitudinal
+    alpha = Mz / Iz # Angular (guinada)
 
     # Integração de Euler semi-implícita
-    vx_next = vx + ax * dt
-    omega_next = omega + alpha * dt
+    vx_next = vx + ax * dt # Longitudinal
+    omega_next = omega + alpha * dt # Angular (guinada)
 
-    psi_next = psi + omega_next * dt
+    # Integração trapezoidal para maior precisão na posição e orientação
+    psi_next = psi + 0.5 * (omega + omega_next)*dt # Orientação (guinada) - Método trapezoidal para maior precisão
+    vx_med = 0.5 * (vx + vx_next) # Velocidade longitudinal média para integração trapezoidal
+    psi_med = 0.5 * (psi + psi_next) # Orientação média para integração trapezoidal
+    X_next = X + vx_med * np.cos(psi_med) * dt # Posição longitudinal no plano XY
+    Y_next = Y + vx_med * np.sin(psi_med) * dt # Posição lateral no plano XY
 
-    X_next = X + vx_next * np.cos(psi_next) * dt
-    Y_next = Y + vx_next * np.sin(psi_next) * dt
-
-    return Vehicle_state(
-        X_next,
-        Y_next,
-        psi_next,
-        vx_next,
-        omega_next
-    )
+    return Vehicle_state(X_next,Y_next,psi_next,vx_next,omega_next)
 
 def force_moment_to_torque(Fx, Mz, params: CarParams) -> WeelTork:
 

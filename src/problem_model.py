@@ -2,9 +2,45 @@ import numpy as np
 
 from pymoo.core.problem import ElementwiseProblem
 
-from src.classes import WeelTork, CarParams, Reference
+from src.classes import WeelTork, CarParams, Reference, Vehicle_state
 
-def model(T: WeelTork, params: CarParams):
+# Função para velocidade angular de cada motor
+def motor_speeds(params: CarParams, vx: float = 0.0, omega: float = 0.0):
+    """
+    Velocidade angular de cada motor [w_fl, w_fr, w_rl, w_rr] [rad/s].
+
+    Sem derrapagem, cada roda gira com a velocidade linear do seu ponto de contato:
+        lado esquerdo : v = vx + omega * d / 2
+        lado direito  : v = vx - omega * d / 2
+    O motor gira gear_ratio vezes mais rápido que a roda.
+    """
+    r = params.wheel_radius
+    i0 = params.gear_ratio
+    d = params.track_width
+
+    w_left = i0 * (vx + omega * d / 2) / r
+    w_right = i0 * (vx - omega * d / 2) / r
+
+    return np.array([w_left, w_right, w_left, w_right])
+
+# Função de perda de cada motor
+def motor_losses(T_vec, w_vec, params: CarParams):
+    """
+    Perda de cada motor [W] (vetor de 4 posições, ordem Fl, Fr, Rl, Rr):
+
+        P_i = k_cu*T_i**2 + k_fe2*w_i**2 + (k_fe1 + k_mech)*|w_i| + p_0
+    """
+    T_vec = np.asarray(T_vec, dtype=float)
+    w_vec = np.asarray(w_vec, dtype=float)
+
+    return (
+        params.k_cu * T_vec ** 2
+        + params.k_fe2 * w_vec ** 2
+        + (params.k_fe1 + params.k_mech) * np.abs(w_vec)
+        + params.p_0
+    )
+
+def model(T: WeelTork, params: CarParams, state: Vehicle_state):
     """
     Modelo simplificado de distribuição de torque para veículo
     com quatro motores nas rodas.
@@ -45,7 +81,10 @@ def model(T: WeelTork, params: CarParams):
     # Ploss = k_loss * T^2
     k_loss = params.loss_coeff
 
-    Ploss = k_loss * np.sum(np.asarray([T.Fl, T.Fr, T.Rl, T.Rr]) ** 2)
+    # Ploss = k_loss * np.sum(np.asarray([T.Fl, T.Fr, T.Rl, T.Rr]) ** 2)
+
+    w_motor = motor_speeds(params, state.vx, state.omega)
+    Ploss = np.sum(motor_losses([T.Fl, T.Fr, T.Rl, T.Rr], w_motor, params))
 
     return Fx, Mz, Ploss
 
@@ -77,8 +116,9 @@ class TorqueDistributionProblem(ElementwiseProblem):
         self,
         params: CarParams,
         ref: Reference,
-        T_prev: WeelTork,
-        weights=None
+        # T_prev: WeelTork,
+        state: Vehicle_state,
+        weights=None,
     ):
 
         self.params = params
@@ -86,7 +126,9 @@ class TorqueDistributionProblem(ElementwiseProblem):
         self.Fx_ref = ref.Fx
         self.Mz_ref = ref.Mz
 
-        self.T_prev = np.asarray([T_prev.Fl, T_prev.Fr, T_prev.Rl, T_prev.Rr], dtype=float)
+        self.state = state
+
+        # self.T_prev = np.asarray([T_prev.Fl, T_prev.Fr, T_prev.Rl, T_prev.Rr], dtype=float)
 
         if weights is None:
             weights = {
@@ -125,7 +167,7 @@ class TorqueDistributionProblem(ElementwiseProblem):
             Rr=x[3],
         )
 
-        Fx, Mz, Ploss = model(T, self.params)
+        Fx, Mz, Ploss = model(T, self.params, self.state)
 
         # Objetivos originais
         # f1 = (Fx - self.Fx_ref)**2
@@ -143,7 +185,7 @@ class TorqueDistributionProblem(ElementwiseProblem):
         ])
 
         # Restrição de força longitudinal
-        epsilon = 5  # Tolerância em N
+        epsilon = 0.1  # Tolerância em N
 
         g1 = self.Fx_ref - Fx - epsilon
 

@@ -1,3 +1,4 @@
+# Valores da física do veículo
 class CarParams:
 
     """
@@ -7,22 +8,16 @@ class CarParams:
     Parameters
     ----------
     wheel_radius : float
-        Raio efetivo das rodas [m]. Representa a distância entre o
-        centro da roda e o ponto de contato com o solo.
+        Valor do raio efetivo das rodas [m]. 
 
     gear_ratio : float
-        Relação de transmissão [-]. Representa a razão entre a
-        velocidade angular do motor e a velocidade angular das rodas,
-        influenciando o torque transmitido às rodas.
+        Relação de transmissão [-]. (ω / V); Influenciando o torque transmitido às rodas.
 
     track_width : float
-        Bitola do veículo [m]. Distância lateral entre os centros
-        das rodas esquerda e direita, influenciando a dinâmica
-        de rotação do veículo em torno do eixo vertical (guinada).
+        Distância lateral entre rodas esquerda e direita (Bitola) [m]. Influenciando a dinâmica de rotação do veículo em torno do eixo de guinada.
 
     loss_coeff : float
-        Coeficiente de perdas [-]. Representa as perdas mecânicas
-        e/ou elétricas associadas ao sistema de transmissão de potência.
+        Coeficiente de perdas [-]. Representa as perdas mecânicas/ elétricas.
 
     T_min : float
         Torque mínimo disponível ou permitido [N.m]. Define o limite
@@ -44,9 +39,28 @@ class CarParams:
         Momento de inércia de guinada [kg.m²]. Representa a resistência
         do veículo à aceleração angular em torno do eixo vertical que
         passa pelo seu centro de massa.
+
+    Coeficientes do modelo de perdas por motor
+    ------------------------------------------------------
+    k_cu : float
+        Perdas no cobre [W/(N.m)**2]. Se None, usa loss_coeff.
+
+    k_fe2 : float
+        Perdas no ferro proporcionais a w**2 (correntes parasitas) [W/(rad/s)**2].
+
+    k_fe1 : float
+        Perdas no ferro proporcionais a |w| (histerese) [W/(rad/s)].
+
+    k_mech : float
+        Perdas mecânicas proporcionais a |w| (atrito) [W/(rad/s)].
+        Atenção: k_fe1 e k_mech só aparecem somados; não são identificáveis
+        separadamente a partir de ensaios de potência.
+
+    p_0 : float
+        Perda constante por motor [W] (eletrônica, auxiliares).
     """
 
-    def __init__(self, wheel_radius: float, gear_ratio: float, track_width: float, loss_coeff: float, T_min: float, T_max: float, Ploss_scale: float, mass: float, yaw_inertia: float):
+    def __init__(self, wheel_radius: float, gear_ratio: float, track_width: float, loss_coeff: float, T_min: float, T_max: float, Ploss_scale: float, mass: float, yaw_inertia: float, k_cu: float = None, k_fe2: float = 0.0, k_fe1: float = 0.0, k_mech: float = 0.0, p_0: float = 0.0):
 
         self.wheel_radius = wheel_radius
         self.gear_ratio = gear_ratio
@@ -57,6 +71,11 @@ class CarParams:
         self.Ploss_scale = Ploss_scale
         self.mass = mass
         self.yaw_inertia = yaw_inertia
+        self.k_cu = loss_coeff if k_cu is None else k_cu
+        self.k_fe2 = k_fe2
+        self.k_fe1 = k_fe1
+        self.k_mech = k_mech
+        self.p_0 = p_0
     
 class Reference:
 

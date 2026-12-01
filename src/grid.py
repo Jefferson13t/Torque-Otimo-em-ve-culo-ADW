@@ -483,7 +483,7 @@ def plot_trajectory(
             )
 
         # Orientações intermediárias
-        for i in range(20, len(states), 20):
+        for i in range(10, len(states), 10):
             ax.quiver(
                 X[i], Y[i],
                 np.cos(psi[i]),

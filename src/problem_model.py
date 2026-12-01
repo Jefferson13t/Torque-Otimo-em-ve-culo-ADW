@@ -88,7 +88,9 @@ def model(T: WeelTork, params: CarParams, state: Vehicle_state):
 
     return Fx, Mz, Ploss
 
-class TorqueDistributionProblem(ElementwiseProblem):
+
+# Tem uma restricao de diferenca de torque 2 objetivos
+class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
 # n_var: Número de variáveis de decisão
 
 # n_obj: Número de funções objetivo
@@ -167,7 +169,7 @@ class TorqueDistributionProblem(ElementwiseProblem):
             Rr=x[3],
         )
 
-        Fx, Mz, Ploss = model(T, self.params, self.state)
+        Fx, Mz, Ploss = model(T, self.params)
 
         # Objetivos originais
         # f1 = (Fx - self.Fx_ref)**2
@@ -185,8 +187,113 @@ class TorqueDistributionProblem(ElementwiseProblem):
         ])
 
         # Restrição de força longitudinal
-        epsilon = 0.1  # Tolerância em N
+        epsilon = 5  # Tolerância em N
 
         g1 = self.Fx_ref - Fx - epsilon
 
         out["G"] = g1.reshape(-1, 1)
+
+
+# minimiza a funcao de erro de torque tem 3 objetivos
+class TorqueDistributionProblemObjectiveBased(ElementwiseProblem):
+# n_var: Número de variáveis de decisão
+
+# n_obj: Número de funções objetivo
+
+# n_ieq_constr: Número de restrições de desigualdade
+
+# n_eq_constr: Número de restrições de igualdade
+
+# xl: Limites inferiores das variáveis
+
+# xu: Limites superiores das variáveis
+
+# X: Valores das variáveis de decisão recebidos pelo modelo
+
+
+# out: Dicionário utilizado para armazenar os resultados
+
+# out["F"]: valores das funções objetivo.
+
+# out["G"]: valores das restrições de desigualdade.
+
+# out["H"]: valores das restrições de igualdade.
+
+    def __init__(
+        self,
+        params: CarParams,
+        ref: Reference,
+        # T_prev: WeelTork,
+        state: Vehicle_state,
+        weights=None,
+    ):
+
+        self.params = params
+
+        self.Fx_ref = ref.Fx
+        self.Mz_ref = ref.Mz
+
+        self.state = state
+
+        # self.T_prev = np.asarray([T_prev.Fl, T_prev.Fr, T_prev.Rl, T_prev.Rr], dtype=float)
+
+        if weights is None:
+            weights = {
+                "force": 1.0,
+                "yaw": 1.0,
+                "energy": 0.1,
+                "torque_change": 0.01
+            }
+
+        self.weights = weights
+
+        # Limites de torque por motor
+        T_min = params.T_min
+        T_max = params.T_max
+
+        # Escalas para normalização
+        self.Fx_scale = max(abs(self.Fx_ref), 100.0)
+        self.Mz_scale = max(abs(self.Mz_ref), 100.0)
+        self.Ploss_scale = params.Ploss_scale
+        self.T_scale = max(abs(T_max), abs(T_min), 1.0)
+
+        super().__init__(
+            n_var=4,
+            n_obj=3,
+            n_ieq_constr=0,
+            xl=np.full(4, T_min),
+            xu=np.full(4, T_max)
+        )
+
+    def _evaluate(self, x, out, *args, **kwargs):
+
+        T = WeelTork(
+            Fl=x[0],
+            Fr=x[1],
+            Rl=x[2],
+            Rr=x[3],
+        )
+
+        Fx, Mz, Ploss = model(T, self.params, self.state)
+
+        # Objetivos originais
+        f1 = (Mz - self.Mz_ref)**2
+        f2 = Ploss
+        f3 = (Fx - self.Fx_ref)**2
+
+        # Normalização
+        f1_norm = f1
+        f2_norm = f2
+
+        out["F"] = np.column_stack([
+            f1_norm,
+            f2_norm,
+            f3
+        ])
+
+        # # Restrição de força longitudinal
+        # epsilon = 0.1  # Tolerância em N
+
+        # g1 = self.Fx_ref - Fx - epsilon
+
+        # out["G"] = g1.reshape(-1, 1)

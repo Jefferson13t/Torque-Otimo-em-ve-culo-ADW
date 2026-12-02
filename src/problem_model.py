@@ -91,80 +91,53 @@ def model(T: WeelTork, params: CarParams, state: Vehicle_state):
 
 # Tem uma restricao de diferenca de torque 2 objetivos
 class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
-# n_var: Número de variáveis de decisão
-
-# n_obj: Número de funções objetivo
-
-# n_ieq_constr: Número de restrições de desigualdade
-
-# n_eq_constr: Número de restrições de igualdade
-
-# xl: Limites inferiores das variáveis
-
-# xu: Limites superiores das variáveis
-
-# X: Valores das variáveis de decisão recebidos pelo modelo
-
-
-# out: Dicionário utilizado para armazenar os resultados
-
-# out["F"]: valores das funções objetivo.
-
-# out["G"]: valores das restrições de desigualdade.
-
-# out["H"]: valores das restrições de igualdade.
-
     def __init__(
         self,
         params: CarParams,
         ref: Reference,
-        # T_prev: WeelTork,
+        T_prev: WeelTork,
         state: Vehicle_state,
         weights=None,
         delta_T_max=0.1,
     ):
-
         self.params = params
-
         self.Fx_ref = ref.Fx
         self.Mz_ref = ref.Mz
-
         self.state = state
 
-        # self.T_prev = np.asarray([T_prev.Fl, T_prev.Fr, T_prev.Rl, T_prev.Rr], dtype=float)
+        self.T_prev = np.asarray(
+            [T_prev.Fl, T_prev.Fr, T_prev.Rl, T_prev.Rr],
+            dtype=float,
+        )
 
         if weights is None:
             weights = {
                 "force": 1.0,
                 "yaw": 1.0,
                 "energy": 0.1,
-                "torque_change": 0.01
+                "torque_change": 0.01,
             }
-
         self.weights = weights
 
-        # Limites de torque por motor
         T_min = params.T_min
         T_max = params.T_max
 
-        # Escalas para normalização
         self.Fx_scale = max(abs(self.Fx_ref), 100.0)
         self.Mz_scale = max(abs(self.Mz_ref), 100.0)
         self.Ploss_scale = params.Ploss_scale
         self.T_scale = max(abs(T_max), abs(T_min), 1.0)
+        self.delta_T_max = float(delta_T_max)
 
-        self.delta_T_max = delta_T_max
-
+        # 4 restrições para Fx/Mz + 4 em g_diff_pos + 4 em g_diff_neg = 12 restrições
         super().__init__(
             n_var=4,
             n_obj=2,
-            n_ieq_constr=4,
-            xl=np.full(4, T_min),
-            xu=np.full(4, T_max)
+            n_ieq_constr=12,
+            xl=np.full(4, T_min, dtype=float),
+            xu=np.full(4, T_max, dtype=float),
         )
 
     def _evaluate(self, x, out, *args, **kwargs):
-
         T = WeelTork(
             Fl=x[0],
             Fr=x[1],
@@ -175,47 +148,39 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
         Fx, Mz, Ploss = model(T, self.params, self.state)
 
         # Objetivos
-        f1 = (Mz - self.Mz_ref)**2
+        f1 = (Mz - self.Mz_ref) ** 2
         f2 = Ploss
 
         f1_norm = f1 / 0.00015
         f2_norm = f2 / 0.008
 
-        out["F"] = np.array([f1_norm, f2_norm])
+        out["F"] = np.array([f1_norm, f2_norm], dtype=float)
 
-        # Restrição Fx
+        # Restrições de Fx
         alpha = 0.01
+        epsilon_Fx = max(alpha * abs(self.Fx_ref), 0.05)
 
-        epsilon_Fx = max(
-            alpha * abs(self.Fx_ref),
-            0.05
-        )
+        g1 = (self.Fx_ref - Fx - epsilon_Fx) / self.Fx_scale
+        g2 = (Fx - self.Fx_ref - epsilon_Fx) / self.Fx_scale
 
-        g1 = (
-            self.Fx_ref - Fx - epsilon_Fx
-        ) / self.Fx_scale
-
-        g2 = (
-            Fx - self.Fx_ref - epsilon_Fx
-        ) / self.Fx_scale
-
-        # Restrição Mz
+        # Restrições de Mz
         beta = 0.01
+        epsilon_Mz = max(beta * abs(self.Mz_ref), 0.01)
 
-        epsilon_Mz = max(
-            beta * abs(self.Mz_ref),
-            0.01
-        )
+        g3 = (self.Mz_ref - Mz - epsilon_Mz) / self.Mz_scale
+        g4 = (Mz - self.Mz_ref - epsilon_Mz) / self.Mz_scale
 
-        g3 = (
-            self.Mz_ref - Mz - epsilon_Mz
-        ) / self.Mz_scale
+        # Restrições de suavização de torque: T - T_prev - delta_T_max <= 0
+        # e T_prev - T - delta_T_max <= 0 (normalizadas por delta_T_max)
+        denom_dt = max(self.delta_T_max, 1e-6)
+        g_diff_pos = (x - self.T_prev - self.delta_T_max) / denom_dt
+        g_diff_neg = (self.T_prev - x - self.delta_T_max) / denom_dt
 
-        g4 = (
-            Mz - self.Mz_ref - epsilon_Mz
-        ) / self.Mz_scale
-
-        out["G"] = np.array([g1, g2, g3, g4])
+        out["G"] = np.concatenate([
+            np.array([g1, g2, g3, g4], dtype=float),
+            g_diff_pos,
+            g_diff_neg,
+        ])
 
 # minimiza a funcao de erro de torque tem 3 objetivos
 class TorqueDistributionProblemObjectiveBased(ElementwiseProblem):

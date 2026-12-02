@@ -388,8 +388,8 @@ def plot_trajectory(
     if not grid or not grid[0]:
         raise ValueError("O grid está vazio.")
 
-    if not paths:
-        raise ValueError("A lista de caminhos está vazia.")
+    # if not paths:
+    #     raise ValueError("A lista de caminhos está vazia.")
 
 
     grid = np.array(grid)

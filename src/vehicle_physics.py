@@ -143,7 +143,8 @@ def generate_torque_reference(
     v_ref: float = 0.3,
     Kp_psi: float = 1.0,
     Kd_psi: float = 2.0,
-    Kp_v: float = 20.0
+    Kp_v: float = 20.0,
+    melhor_torque: bool = False
 ) -> tuple[list[WeelTork], list[Vehicle_state]]:
     """Gera as referencias de torque necessária para ir de um ponto a outro."""
 
@@ -218,18 +219,20 @@ def generate_torque_reference(
         Fx_ref = np.clip(Fx_ref, 0.0, 30.0)
         Mz_ref = np.clip(Mz_ref, -2.0, 2.0)
 
-        # # Converter referências em torques
-        # T_ref = force_moment_to_torque(
-        #     Fx_ref,
-        #     Mz_ref,
-        #     params
-        # )
-        # Converter referências em torques
-        T_ref = force_moment_to_torque_unoptimized(
-            Fx_ref,
-            Mz_ref,
-            params
-        )
+        if melhor_torque:
+            # Converter referências em torques
+            T_ref = force_moment_to_torque(
+                Fx_ref,
+                Mz_ref,
+                params
+            )
+        else:
+            # Converter referências em torques
+            T_ref = force_moment_to_torque_unoptimized(
+                Fx_ref,
+                Mz_ref,
+                params
+            )
 
         torques_referencia.append(T_ref)
 

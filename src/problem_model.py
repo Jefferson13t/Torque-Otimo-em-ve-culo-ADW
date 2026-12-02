@@ -131,12 +131,6 @@ def model(T: WeelTork, params: CarParams, state: Vehicle_state):
         T.Fl - T.Fr + T.Rl - T.Rr
     )
 
-    # Modelo simplificado de perdas dos motores
-    # Ploss = k_loss * T^2
-    k_loss = params.loss_coeff
-
-    # Ploss = k_loss * np.sum(np.asarray([T.Fl, T.Fr, T.Rl, T.Rr]) ** 2)
-
     w_motor = motor_speeds(params, state.vx, state.omega)
     Ploss = np.sum(motor_losses([T.Fl, T.Fr, T.Rl, T.Rr], w_motor, params))
 
@@ -205,20 +199,20 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
         f1 = (Mz - self.Mz_ref) ** 2
         f2 = Ploss
 
-        f1_norm = f1 / 0.00015
-        f2_norm = f2 / 0.008
+        f1_norm = f1 
+        f2_norm = f2
 
         out["F"] = np.array([f1_norm, f2_norm], dtype=float)
 
         # Restrições de Fx
-        alpha = 0.001
+        alpha = 0.01
         epsilon_Fx = max(alpha * abs(self.Fx_ref), 0.05)
 
         g1 = (self.Fx_ref - Fx - epsilon_Fx) / self.Fx_scale
         g2 = (Fx - self.Fx_ref - epsilon_Fx) / self.Fx_scale
 
         # Restrições de Mz
-        beta = 0.001
+        beta = 0.01
         epsilon_Mz = max(beta * abs(self.Mz_ref), 0.01)
 
         g3 = (self.Mz_ref - Mz - epsilon_Mz) / self.Mz_scale

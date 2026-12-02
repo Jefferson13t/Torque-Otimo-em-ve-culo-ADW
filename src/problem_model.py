@@ -121,6 +121,7 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
         # T_prev: WeelTork,
         state: Vehicle_state,
         weights=None,
+        delta_T_max=0.1,
     ):
 
         self.params = params
@@ -152,10 +153,12 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
         self.Ploss_scale = params.Ploss_scale
         self.T_scale = max(abs(T_max), abs(T_min), 1.0)
 
+        self.delta_T_max = delta_T_max
+
         super().__init__(
             n_var=4,
             n_obj=2,
-            n_ieq_constr=1,
+            n_ieq_constr=4,
             xl=np.full(4, T_min),
             xu=np.full(4, T_max)
         )
@@ -169,30 +172,50 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
             Rr=x[3],
         )
 
-        Fx, Mz, Ploss = model(T, self.params)
+        Fx, Mz, Ploss = model(T, self.params, self.state)
 
-        # Objetivos originais
-        # f1 = (Fx - self.Fx_ref)**2
+        # Objetivos
         f1 = (Mz - self.Mz_ref)**2
         f2 = Ploss
 
-        # Normalização
-        f1_norm = f1
-        f2_norm = f2
+        f1_norm = f1 / 0.00015
+        f2_norm = f2 / 0.008
 
-        out["F"] = np.column_stack([
-            # f1_norm,
-            f1_norm,
-            f2_norm
-        ])
+        out["F"] = np.array([f1_norm, f2_norm])
 
-        # Restrição de força longitudinal
-        epsilon = 5  # Tolerância em N
+        # Restrição Fx
+        alpha = 0.01
 
-        g1 = self.Fx_ref - Fx - epsilon
+        epsilon_Fx = max(
+            alpha * abs(self.Fx_ref),
+            0.05
+        )
 
-        out["G"] = g1.reshape(-1, 1)
+        g1 = (
+            self.Fx_ref - Fx - epsilon_Fx
+        ) / self.Fx_scale
 
+        g2 = (
+            Fx - self.Fx_ref - epsilon_Fx
+        ) / self.Fx_scale
+
+        # Restrição Mz
+        beta = 0.01
+
+        epsilon_Mz = max(
+            beta * abs(self.Mz_ref),
+            0.01
+        )
+
+        g3 = (
+            self.Mz_ref - Mz - epsilon_Mz
+        ) / self.Mz_scale
+
+        g4 = (
+            Mz - self.Mz_ref - epsilon_Mz
+        ) / self.Mz_scale
+
+        out["G"] = np.array([g1, g2, g3, g4])
 
 # minimiza a funcao de erro de torque tem 3 objetivos
 class TorqueDistributionProblemObjectiveBased(ElementwiseProblem):
@@ -256,6 +279,7 @@ class TorqueDistributionProblemObjectiveBased(ElementwiseProblem):
         self.Mz_scale = max(abs(self.Mz_ref), 100.0)
         self.Ploss_scale = params.Ploss_scale
         self.T_scale = max(abs(T_max), abs(T_min), 1.0)
+        
 
         super().__init__(
             n_var=4,
@@ -279,21 +303,21 @@ class TorqueDistributionProblemObjectiveBased(ElementwiseProblem):
         # Objetivos originais
         f1 = (Mz - self.Mz_ref)**2
         f2 = Ploss
-        f3 = (Fx - self.Fx_ref)**2
+        f3 = (self.Fx_ref - Fx)**2
 
         # Normalização
-        f1_norm = f1
-        f2_norm = f2
+        f1_norm = f1 / self.Mz_scale**2
+        f2_norm = f2 / self.Ploss_scale
+        f3_norm = f3 / self.Fx_scale**2
+
+        out["F"] = np.array([
+            f1_norm,
+            f2_norm,
+            f3_norm
+        ])
 
         out["F"] = np.column_stack([
             f1_norm,
             f2_norm,
-            f3
+            f3_norm
         ])
-
-        # # Restrição de força longitudinal
-        # epsilon = 0.1  # Tolerância em N
-
-        # g1 = self.Fx_ref - Fx - epsilon
-
-        # out["G"] = g1.reshape(-1, 1)

@@ -85,7 +85,7 @@ class Reference:
     Parameters
     ----------
     Fx : float
-        Torque total
+        Força total
 
     Mz : float
         Momento de guinada

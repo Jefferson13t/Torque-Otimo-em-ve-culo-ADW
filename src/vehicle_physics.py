@@ -39,6 +39,67 @@ def vehicle_dynamics(T: WeelTork, state: Vehicle_state, params: CarParams, dt: f
 
     return Vehicle_state(X_next,Y_next,psi_next,vx_next,omega_next)
 
+
+def _split_worst_case_pair(T_target: float, T_min: float, T_max: float):
+    """
+    Divide T_target entre duas rodas de forma propositalmente desigual,
+    respeitando [T_min, T_max] em ambas as rodas: T_a + T_b == T_target
+    (quando T_target estiver dentro de [2*T_min, 2*T_max]).
+    """
+    T_low_bound = max(T_min, T_target - T_max)
+    T_high_bound = min(T_max, T_target - T_min)
+
+    if T_low_bound > T_high_bound:
+        # Fora do intervalo viável exato para soma exata: satura o máximo possível
+        T_a = np.clip(T_target, T_min, T_max)
+        T_b = np.clip(T_target - T_a, T_min, T_max)
+        return float(T_a), float(T_b)
+
+    # Escolhe o extremo que gera maior magnitude/desigualdade entre as duas rodas
+    candidates = [T_low_bound, T_high_bound]
+    T_a = max(candidates, key=lambda x: abs(x - 0.5 * T_target))
+    T_b = T_target - T_a
+    return float(np.clip(T_a, T_min, T_max)), float(np.clip(T_b, T_min, T_max))
+
+
+def force_moment_to_torque_unoptimized(
+    Fx,
+    Mz,
+    params: CarParams,
+) -> WeelTork:
+    """
+    Distribuição propositalmente ineficiente de torque que preserva Fx e Mz
+    (quando viável dentro de [T_min, T_max]), concentrando ao máximo o torque
+    entre rodas em vez de distribuir uniformemente.
+    """
+    r = params.wheel_radius
+    i = params.gear_ratio
+    d = params.track_width
+    T_min = params.T_min
+    T_max = params.T_max
+
+    # Torque total nas rodas para gerar Fx
+    T_sum = Fx * r / i
+
+    # Diferença total (Esquerda - Direita) nas rodas para gerar Mz
+    T_diff_lr = 2.0 * r * Mz / (d * i)
+
+    T_left_total = 0.5 * (T_sum + T_diff_lr)
+    T_right_total = 0.5 * (T_sum - T_diff_lr)
+
+    # Concentra ao máximo cada lado em uma roda (ex.: Fl e Fr), deixando o par
+    # traseiro com a parcela complementar (ou zero quando possível)
+    T_fl, T_rl = _split_worst_case_pair(T_left_total, T_min, T_max)
+    T_fr, T_rr = _split_worst_case_pair(T_right_total, T_min, T_max)
+
+    return WeelTork(
+        Fl=T_fl,
+        Fr=T_fr,
+        Rl=T_rl,
+        Rr=T_rr,
+    )
+
+
 def force_moment_to_torque(Fx, Mz, params: CarParams) -> WeelTork:
 
     r = params.wheel_radius
@@ -157,8 +218,14 @@ def generate_torque_reference(
         Fx_ref = np.clip(Fx_ref, 0.0, 30.0)
         Mz_ref = np.clip(Mz_ref, -2.0, 2.0)
 
+        # # Converter referências em torques
+        # T_ref = force_moment_to_torque(
+        #     Fx_ref,
+        #     Mz_ref,
+        #     params
+        # )
         # Converter referências em torques
-        T_ref = force_moment_to_torque(
+        T_ref = force_moment_to_torque_unoptimized(
             Fx_ref,
             Mz_ref,
             params

@@ -4,6 +4,43 @@ from pymoo.core.problem import ElementwiseProblem
 
 from src.classes import WeelTork, CarParams, Reference, Vehicle_state
 
+# # Função para velocidade angular de cada motor
+# def motor_speeds(params: CarParams, vx: float = 0.0, omega: float = 0.0):
+#     """
+#     Velocidade angular de cada motor [w_fl, w_fr, w_rl, w_rr] [rad/s].
+
+#     Sem derrapagem, cada roda gira com a velocidade linear do seu ponto de contato:
+#         lado esquerdo : v = vx + omega * d / 2
+#         lado direito  : v = vx - omega * d / 2
+#     O motor gira gear_ratio vezes mais rápido que a roda.
+#     """
+#     r = params.wheel_radius
+#     i0 = params.gear_ratio
+#     d = params.track_width
+
+#     w_left = i0 * (vx + omega * d / 2) / r
+#     w_right = i0 * (vx - omega * d / 2) / r
+
+#     return np.array([w_left, w_right, w_left, w_right])
+
+# # Função de perda de cada motor
+# def motor_losses(T_vec, w_vec, params: CarParams):
+#     """
+#     Perda de cada motor [W] (vetor de 4 posições, ordem Fl, Fr, Rl, Rr):
+
+#         P_i = k_cu*T_i**2 + k_fe2*w_i**2 + (k_fe1 + k_mech)*|w_i| + p_0
+#     """
+#     T_vec = np.asarray(T_vec, dtype=float)
+#     w_vec = np.asarray(w_vec, dtype=float)
+
+#     return (
+#         params.k_cu * T_vec ** 2
+#         + params.k_fe2 * w_vec ** 2
+#         + (params.k_fe1 + params.k_mech) * np.abs(w_vec)
+#         + params.p_0
+#     )
+
+
 # Função para velocidade angular de cada motor
 def motor_speeds(params: CarParams, vx: float = 0.0, omega: float = 0.0):
     """
@@ -23,22 +60,39 @@ def motor_speeds(params: CarParams, vx: float = 0.0, omega: float = 0.0):
 
     return np.array([w_left, w_right, w_left, w_right])
 
-# Função de perda de cada motor
+
+# Função de consumo total de cada motor (potência no eixo + perdas + penalidades)
 def motor_losses(T_vec, w_vec, params: CarParams):
     """
-    Perda de cada motor [W] (vetor de 4 posições, ordem Fl, Fr, Rl, Rr):
+    Consumo de potência de cada motor [W] (vetor de 4 posições, ordem Fl, Fr, Rl, Rr):
 
-        P_i = k_cu*T_i**2 + k_fe2*w_i**2 + (k_fe1 + k_mech)*|w_i| + p_0
+        P_cons_i = T_i * w_i + P_loss_i + P_high_i + P_span_i
+
+    onde:
+        P_loss_i = k_cu*T_i**2 + k_fe2*w_i**2 + (k_fe1 + k_mech)*|w_i| + p_0
+        P_high_i = k_torque_high * T_i**2
+        P_span_i = k_torque_span * (max(T_vec) - min(T_vec))**2
     """
     T_vec = np.asarray(T_vec, dtype=float)
     w_vec = np.asarray(w_vec, dtype=float)
 
-    return (
+    shaft_power = T_vec * w_vec
+
+    base_losses = (
         params.k_cu * T_vec ** 2
         + params.k_fe2 * w_vec ** 2
         + (params.k_fe1 + params.k_mech) * np.abs(w_vec)
         + params.p_0
     )
+
+    k_high = getattr(params, "k_torque_high", 0.0)
+    k_span = getattr(params, "k_torque_span", 0.0)
+
+    high_torque_penalty = k_high * T_vec ** 2
+    torque_diff = np.max(T_vec) - np.min(T_vec)
+    span_penalty = k_span * (torque_diff ** 2)
+
+    return shaft_power + base_losses + high_torque_penalty + span_penalty
 
 def model(T: WeelTork, params: CarParams, state: Vehicle_state):
     """
@@ -98,7 +152,7 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
         T_prev: WeelTork,
         state: Vehicle_state,
         weights=None,
-        delta_T_max=0.1,
+        delta_T_max=5,
     ):
         self.params = params
         self.Fx_ref = ref.Fx
@@ -157,14 +211,14 @@ class TorqueDistributionProblemRestrictionBased(ElementwiseProblem):
         out["F"] = np.array([f1_norm, f2_norm], dtype=float)
 
         # Restrições de Fx
-        alpha = 0.01
+        alpha = 0.001
         epsilon_Fx = max(alpha * abs(self.Fx_ref), 0.05)
 
         g1 = (self.Fx_ref - Fx - epsilon_Fx) / self.Fx_scale
         g2 = (Fx - self.Fx_ref - epsilon_Fx) / self.Fx_scale
 
         # Restrições de Mz
-        beta = 0.01
+        beta = 0.001
         epsilon_Mz = max(beta * abs(self.Mz_ref), 0.01)
 
         g3 = (self.Mz_ref - Mz - epsilon_Mz) / self.Mz_scale
